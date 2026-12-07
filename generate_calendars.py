@@ -210,7 +210,7 @@ FIXE = [
     (10, 26, "Sf. Mare Mucenic Dimitrie (Sâmedru)", SF, ""),
     (11, 8, "Soborul Sf. Arhangheli Mihail și Gavriil", SF, "Sfinții Voievozi."),
     (11, 21, "Intrarea în Biserică a Maicii Domnului", MD, "Vovidenia / Ovedenia."),
-    (11, 25, "Sf. Mare Muceniță Ecaterina", SF, ""),
+    (11, 24, "Sf. Mare Muceniță Ecaterina", SF, ""),  # tradiția rusă/moldovenească: 24 nov s.v. = 7 dec
     (11, 30, "Sf. Apostol Andrei", SF, "Cel Întâi Chemat."),
     (12, 6, "Sf. Ierarh Nicolae", SF, "Arhiepiscopul Mirelor Lichiei."),
     (12, 12, "Sf. Ierarh Spiridon", SF, ""),
@@ -319,7 +319,7 @@ def _sunday_after_pentecost_events(jy: int) -> list:
     return events
 
 
-def build_ortodoxe(start: int, end: int) -> list:
+def build_ortodoxe(start: int, end: int, zile_libere: bool = True) -> list:
     events = []
     for jy in range(start - 1, end + 1):
         easter = orthodox_easter(jy)
@@ -328,7 +328,7 @@ def build_ortodoxe(start: int, end: int) -> list:
         for m, d, titlu, cat, desc in FIXE:
             civil = julian_to_gregorian(jy, m, d)
             parts = [desc] if desc else []
-            if (m, d) in ZILE_LIBERE_FIXE:
+            if zile_libere and (m, d) in ZILE_LIBERE_FIXE:
                 parts.append(OFF_BISERICA)
             parts.append(f"Stil vechi: {_stil_vechi(m, d)}.")
             events.append(Ev(civil, None, titlu, " ".join(parts), cat))
@@ -344,7 +344,7 @@ def build_ortodoxe(start: int, end: int) -> list:
         # Zile mobile în funcție de Paște
         for off, titlu, cat, desc in MOBILE:
             parts = [desc] if desc else []
-            if off in ZILE_LIBERE_PASTE:
+            if zile_libere and off in ZILE_LIBERE_PASTE:
                 parts.append(OFF_BISERICA)
             events.append(Ev(easter + timedelta(days=off), None, titlu, " ".join(parts), cat))
 
@@ -374,6 +374,18 @@ def build_ortodoxe(start: int, end: int) -> list:
     return [e for e in events if lo <= e.start <= hi]
 
 
+def posturi_o_zi(events: list) -> list:
+    """Posturile ca eveniment de o zi, la început („Începe Postul Mare”), cu ultima zi în descriere."""
+    out = []
+    for e in events:
+        if e.cat == POST and e.end:
+            last = e.end - timedelta(days=1)
+            desc = f"{e.desc} Ultima zi de post: {last.day} {LUNI[last.month - 1]}."
+            e = Ev(e.start, None, f"Începe {e.summary}", desc, POST)
+        out.append(e)
+    return out
+
+
 # ---------------------------------------------------------------------------
 
 def main() -> None:
@@ -381,12 +393,26 @@ def main() -> None:
     parser.add_argument("--start", type=int, default=2025, help="primul an (implicit 2025)")
     parser.add_argument("--end", type=int, default=2040, help="ultimul an (implicit 2040)")
     parser.add_argument("--out-dir", type=Path, default=Path("."), help="folderul de ieșire")
+    parser.add_argument("--fara-moldova", action="store_true",
+                        help="doar calendarul ortodox, fără nume și zile libere din Moldova (sarbatori-ortodoxe.ics)")
+    parser.add_argument("--posturi-o-zi", action="store_true",
+                        help="posturile apar doar în prima zi, nu pe toată durata")
     args = parser.parse_args()
     if args.start > args.end:
         parser.error("--start trebuie să fie <= --end")
 
     _selftest()
     args.out_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.fara_moldova:
+        ortodoxe = build_ortodoxe(args.start, args.end, zile_libere=False)
+        if args.posturi_o_zi:
+            ortodoxe = posturi_o_zi(ortodoxe)
+        path = args.out_dir / "sarbatori-ortodoxe.ics"
+        write_ics(path, "ortodox", "Sărbători ortodoxe (stil vechi)",
+                  "Calendarul bisericesc ortodox pe stil vechi: praznice, sfinți, duminici, posturi.", ortodoxe)
+        print(f"{path}: {len(ortodoxe)} evenimente")
+        return
 
     laice = build_laice(args.start, args.end)
     path = args.out_dir / "Sarbatori_Laice_Moldova.ics"
@@ -395,6 +421,8 @@ def main() -> None:
     print(f"{path}: {len(laice)} evenimente")
 
     ortodoxe = build_ortodoxe(args.start, args.end)
+    if args.posturi_o_zi:
+        ortodoxe = posturi_o_zi(ortodoxe)
     path = args.out_dir / "Sarbatori_Ortodoxe_Moldova.ics"
     write_ics(path, "ortodox", "Sărbători ortodoxe Moldova (stil vechi)",
               "Calendarul bisericesc ortodox pe stil vechi: praznice, sfinți, duminici, posturi.", ortodoxe)
